@@ -5,6 +5,14 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- On macOS, Release Center opens in a dialog without replacing the editor tab, with clearer previews and history.
+- Language sync previews separate projects, environments and risks, with per-project changes on supported tools.
+- Release Center shows full repository names and read-only language checks; cancelling a preview no longer errors.
+- Release Center aligns history by time, environment and status, and lets you remove completed local records.
+- Removing a local history record can also delete its generated local report without affecting remote jobs.
+- Expanded language history aligns counts in a table instead of showing a line of raw bridge output.
+- Release Center manages mogu-build, credentials, translations, builds, publishing and task notifications.
+
 - Clicking a code completion other than the last one in the list no longer crashes Mayoi.
 
 ## 0.23.12

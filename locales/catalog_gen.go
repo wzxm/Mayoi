@@ -15594,6 +15594,16 @@ func (msgs Messages) PrefSectionDiff() string {
 	return Catalog.Format(msgs.locale, "prefSectionDiff", nil)
 }
 
+// PrefSectionRelease says "Release Center"
+// in the language the app shows.
+func PrefSectionRelease() string { return In(i18n.Locale()).PrefSectionRelease() }
+
+// PrefSectionRelease says "Release Center"
+// in the language of msgs.
+func (msgs Messages) PrefSectionRelease() string {
+	return Catalog.Format(msgs.locale, "prefSectionRelease", nil)
+}
+
 // PrefSectionGit says "Git"
 // in the language the app shows.
 func PrefSectionGit() string { return In(i18n.Locale()).PrefSectionGit() }

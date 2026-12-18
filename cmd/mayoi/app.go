@@ -168,6 +168,8 @@ type app struct {
 	// window is what the settings keep of this window.
 	window *settings.Window
 
+	releaseOpen bool
+
 	pal *palette
 	// fade is the window's way from one palette to another, as the
 	// theme or the appearance changes.

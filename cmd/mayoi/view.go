@@ -233,6 +233,7 @@ func (a *app) view(c *ui.Context) {
 	a.remotePickerView(c)
 	a.conflictsView(c)
 	a.diagramOverlayView(c)
+	a.releaseView(c)
 	a.promptView(c)
 	a.confirmView(c)
 	a.signinView(c)
@@ -449,6 +450,9 @@ func (a *app) titleBar(c *ui.Context) {
 			}
 		}
 		terminalButton := func() {
+			if hostOS == "darwin" && a.iconButton(c, iconRelease, a.withKey(locales.PrefSectionRelease(), "view.releaseCenter"), a.releaseActive()).Clicked() {
+				a.openRelease()
+			}
 			btn := a.iconButton(c, iconTerminal, a.withKey(locales.CmdViewTerminal(), "view.terminal"), a.window.PanelOpen)
 			if runtime.GOOS == "linux" {
 				btn.Padding(1, 0, 0, 0)

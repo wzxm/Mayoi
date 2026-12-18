@@ -347,6 +347,9 @@ func (a *app) commandsIn(t locales.Messages) []command {
 	if runtime.GOOS != "darwin" {
 		cmds = slices.DeleteFunc(cmds, func(c command) bool { return c.id == "file.quit" })
 	}
+	if hostOS == "darwin" {
+		cmds = append(cmds, command{"view.releaseCenter", t.PrefSectionRelease(), "", a.openRelease})
+	}
 	return cmds
 }
 

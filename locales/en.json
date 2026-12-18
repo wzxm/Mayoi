@@ -1769,6 +1769,7 @@
   "prefSectionMarkdown": "Markdown",
   "prefSectionTerminal": "Terminal",
   "prefSectionDiff": "Diffs and Merges",
+  "prefSectionRelease": "Release Center",
   "prefSectionGit": "Git",
   "prefSectionVim": "Vim",
   "prefSectionGeneral": "General",

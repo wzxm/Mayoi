@@ -26,7 +26,7 @@ const prefsShortcuts = "shortcuts"
 var prefsIcons = map[string]*ui.SVG{
 	settings.CatAppearance: iconPalette, settings.CatFonts: iconType, settings.CatEditor: iconFileCode,
 	settings.CatMarkdown: iconFileText, settings.CatTerminal: iconTerminal, settings.CatDiff: iconDiff,
-	settings.CatGit: iconBranch, settings.CatVim: iconCommand, settings.CatPlugins: iconPlug, settings.CatGeneral: iconSettings,
+	releaseSection: iconRelease, settings.CatGit: iconBranch, settings.CatVim: iconCommand, settings.CatPlugins: iconPlug, settings.CatGeneral: iconSettings,
 	prefsShortcuts: iconKeyboard,
 }
 
@@ -34,10 +34,11 @@ var prefsIcons = map[string]*ui.SVG{
 // preferences by their categories, the folders' own, and the keyboard
 // shortcuts.
 type prefsWindow struct {
-	m    *mayoi
-	win  *mygo.Window
-	pal  *palette
-	fade paletteFade
+	releaseForm credentialForm
+	m           *mayoi
+	win         *mygo.Window
+	pal         *palette
+	fade        paletteFade
 	// section is the category shown, or prefsShortcuts, and query what
 	// the search finds the preferences of, in every category.
 	section string
@@ -120,6 +121,12 @@ func (m *mayoi) showPrefs(section, key string, from *desktop) {
 	}
 	if section != "" {
 		w.section, w.query = section, ""
+	}
+	if section == releaseSection {
+		w.folder = ""
+		w.releaseForm = credentialForm{group: key}
+		key = ""
+		m.releaseManager().refresh(false)
 	}
 	// The details of a plugin, on the Plugins page.
 	if name, ok := strings.CutPrefix(key, pluginDetailKey); ok {
@@ -291,7 +298,10 @@ func (w *prefsWindow) view(c *ui.Context) {
 	ui.Row(c).Fill().Background(p.editor).AlignItems(ui.Stretch).Children(func() {
 		w.sidebar(c)
 		ui.Column(c.Key("prefs-main")).Grow(1).MinWidth(0).Children(func() {
-			if w.section == prefsShortcuts && w.query == "" {
+			if w.section == releaseSection && w.query == "" {
+				w.folder = ""
+				w.releasePane(c)
+			} else if w.section == prefsShortcuts && w.query == "" {
 				w.keys.view(c)
 			} else if w.section == settings.CatPlugins && w.query == "" && w.scope() == nil {
 				w.pluginsPane(c)
@@ -402,7 +412,11 @@ func (w *prefsWindow) sidebar(c *ui.Context) {
 		focused := w.sectionsH.Focused(c)
 		mark := w.sectionMark(c, section, focused)
 		list := ui.Sidebar(c.Key("prefs-sections-list"), &section, func() {
-			for _, cat := range append(slices.Clone(settings.Categories), prefsShortcuts) {
+			cats := slices.Clone(settings.Categories)
+			if hostOS == "darwin" {
+				cats = slices.Insert(cats, slices.Index(cats, settings.CatGit)+1, releaseSection)
+			}
+			for _, cat := range append(cats, prefsShortcuts) {
 				if cat == section && mark != nil {
 					c.SetTheme(&chosen)
 				} else {
@@ -429,6 +443,10 @@ func (w *prefsWindow) sidebar(c *ui.Context) {
 		w.sectionsH.OnShortcut(c, 0, ui.KeyEnter, func() { w.focusContent(c) })
 		if section != "" && (section != w.section || w.query != "") {
 			w.section, w.query = section, ""
+			w.releaseForm = credentialForm{}
+			if section == releaseSection {
+				w.m.releaseManager().refresh(false)
+			}
 		}
 		ui.Column(c.Key("prefs-links")).Gap(1).Padding(8, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.border).Children(func() {
 			w.footLink(c, "json", "settings.json", locales.CmdFileSettingsJSON(), func() { w.inFront(func(a *app) { a.openSettings() }) })
@@ -553,6 +571,12 @@ func (w *prefsWindow) prefsPane(c *ui.Context) {
 		title, icon = locales.PrefsFound(len(fields)), iconSearch
 	}
 	w.head(c, "prefs-head", icon, title, func() { w.scopePicker(c, scope) })
+	if hostOS == "darwin" && releaseMatch(w.query) && ui.Button(c.Key("release-result"), locales.PrefSectionRelease()+" · mogu-build").Clicked() {
+		w.section = releaseSection
+		w.query = ""
+		w.folder = ""
+		w.m.releaseManager().refresh(false)
+	}
 	if scope != nil {
 		ui.Row(c.Key("prefs-folder-note")).Padding(10, 24).Gap(8).AlignItems(ui.Center).Background(p.accent.Alpha(0.08)).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.border).Transition(popIn).Children(func() {

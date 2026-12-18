@@ -1541,6 +1541,7 @@
   "prefSectionMarkdown": "Markdown",
   "prefSectionTerminal": "终端",
   "prefSectionDiff": "差异与合并",
+  "prefSectionRelease": "发布中心",
   "prefSectionGit": "Git",
   "prefSectionVim": "Vim",
   "prefSectionGeneral": "通用",

@@ -1541,6 +1541,7 @@
   "prefSectionMarkdown": "Markdown",
   "prefSectionTerminal": "ターミナル",
   "prefSectionDiff": "差分とマージ",
+  "prefSectionRelease": "リリースセンター",
   "prefSectionGit": "Git",
   "prefSectionVim": "Vim",
   "prefSectionGeneral": "一般",

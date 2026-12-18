@@ -59,10 +59,11 @@ const (
 // mayoi is the app's projects, the focused one last first, and its
 // windows.
 type mayoi struct {
-	s      *settings.Settings
-	keys   *keymap.Map // the shortcuts of keybindings.json
-	wins   []*desktop
-	frames []*frame
+	release *releaseCenter
+	s       *settings.Settings
+	keys    *keymap.Map // the shortcuts of keybindings.json
+	wins    []*desktop
+	frames  []*frame
 	// pending are the folders and files the app was asked to open before
 	// it was ready, and pendingTargets the files a URL asked for with a
 	// line and column.
@@ -561,6 +562,9 @@ func main() {
 		setThemeSource(themeSource(m.s.Theme, m.s.Appearance))
 		m.startCloud()
 		m.startUpdates()
+		if runtime.GOOS == "darwin" {
+			m.resumeReleaseCenter()
+		}
 		m.startUsage()
 		if len(m.wins) == 0 {
 			return
