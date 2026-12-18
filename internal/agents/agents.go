@@ -37,6 +37,8 @@ type Agent struct {
 	// machines, in what it says it does (OSC 7501) and in what hc says
 	// runs in a terminal.
 	Name, App string
+	// Command starts a new session in the current folder, when supported.
+	Command string
 	// Icon is its mark, the shapes of an SVG of a 24 by 24 view drawn in
 	// strokes of the color of the text, as the app's icons are, a whole
 	// SVG, or the name of one of the app's icons; "" for the mark of an
@@ -79,7 +81,7 @@ type TitleIndex struct {
 // Known are the agents Mayoi reads of itself, in the order they are named.
 var Known = []Agent{
 	{
-		ID: Claude, Name: "Claude Code", App: "claude-code",
+		ID: Claude, Name: "Claude Code", App: "claude-code", Command: "claude",
 		// A spark of eight rays, the long ones upright.
 		Icon: `<path d="M12 3v18"/><path d="M3 12h18"/><path d="m6.7 6.7 10.6 10.6"/><path d="m17.3 6.7-10.6 10.6"/>`,
 		Tint: [2]string{"#d97757", "#c15f3c"},
@@ -102,7 +104,7 @@ var Known = []Agent{
 		Read: func(p string) (Session, bool) { return readTranscript(p, Claude) },
 	},
 	{
-		ID: Qoder, Name: "Qoder", App: "qodercli",
+		ID: Qoder, Name: "Qoder", App: "qodercli", Command: "qodercli",
 		// A Q, its tail through its ring.
 		Icon:   `<circle cx="11.5" cy="11" r="8"/><path d="m13.5 14.5 6 6.5"/>`,
 		Tint:   [2]string{"#2fd189", "#13985a"},
@@ -111,7 +113,7 @@ var Known = []Agent{
 		Read:   func(p string) (Session, bool) { return readTranscript(p, Qoder) },
 	},
 	{
-		ID: Codex, Name: "Codex", App: "codex",
+		ID: Codex, Name: "Codex", App: "codex", Command: "codex",
 		// A prompt in a hexagon.
 		Icon:   `<path d="M12 2.5 20.5 7.25v9.5L12 21.5 3.5 16.75v-9.5Z"/><path d="m10 8.5 3.5 3.5-3.5 3.5"/>`,
 		Resume: func(_ *Env, s Session) string { return "codex resume " + quote(s.ID) },
@@ -123,7 +125,7 @@ var Known = []Agent{
 		},
 	},
 	{
-		ID: Grok, Name: "Grok", App: "grok",
+		ID: Grok, Name: "Grok", App: "grok", Command: "grok",
 		// A ring, open where a slash runs through it.
 		Icon:   `<path d="M17.5 6.2A8 8 0 1 0 19.8 13"/><path d="M20.5 3.5 9 15"/>`,
 		Resume: func(_ *Env, s Session) string { return "grok --resume " + quote(s.ID) },
@@ -139,7 +141,7 @@ var Known = []Agent{
 		},
 	},
 	{
-		ID: Pi, Name: "Pi", App: "pi",
+		ID: Pi, Name: "Pi", App: "pi", Command: "pi",
 		// A pi: a bar and two legs, the right one swept.
 		Icon:   `<path d="M4.5 7h15"/><path d="M7.5 7v11"/><path d="M17.5 7c.5 5-1 11-5.5 11"/>`,
 		Tint:   [2]string{"#8b7cf6", "#6d5ce0"},
@@ -254,6 +256,23 @@ type Session struct {
 	// Transcript is the file of what was said in it, "" when it has
 	// none, as of a List.
 	Transcript string
+	// source is the file that made the scanner list the session.
+	source string
+}
+
+// TrashPath is the provider's own session file or directory for a session
+// found on disk. Plugin sessions have no standard layout to remove.
+func (s Session) TrashPath() string {
+	if !filepath.IsAbs(s.source) {
+		return ""
+	}
+	switch s.Harness {
+	case Claude, Qoder, Codex, Pi:
+		return s.source
+	case Grok:
+		return filepath.Dir(s.source)
+	}
+	return ""
 }
 
 // Label is what the session is called: its title, else what was first
@@ -479,7 +498,7 @@ func (sc *Scanner) Scan(e *Env) []Session {
 			for i := range next {
 				j := todo[i]
 				s, ok := j.read(j.Path)
-				s.Root, s.Transcript = j.Root, j.Path
+				s.Root, s.Transcript, s.source = j.Root, j.Path, j.Path
 				if j.transcript != nil {
 					s.Transcript = j.transcript(j.Path)
 				}

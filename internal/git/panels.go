@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 type Remote struct {
 	Name                string
 	FetchURLs, PushURLs []string
+	FetchRefspecs       []string
 	// URL is its first URL as configured, before any rewriting, read for
 	// every remote at once, shown where its details are not.
 	URL string
@@ -156,7 +158,42 @@ func (r *Repo) RemoteURLs(name string) (Remote, error) {
 	if err != nil {
 		return Remote{}, err
 	}
-	return Remote{Name: name, FetchURLs: outputLines(fetch), PushURLs: outputLines(push)}, nil
+	refspecs, err := r.run(nil, "config", "--get-all", "remote."+name+".fetch")
+	if err != nil {
+		var e *Error
+		if !errors.As(err, &e) || e.Stderr != "" || len(refspecs) != 0 {
+			return Remote{}, err
+		}
+	}
+	return Remote{Name: name, FetchURLs: outputLines(fetch), PushURLs: outputLines(push), FetchRefspecs: outputLines(refspecs)}, nil
+}
+
+// TrackedBranch returns the branch name on the remote for a full local
+// tracking ref. Overlapping fetch destinations may make it ambiguous.
+func (r Remote) TrackedBranch(trackingRef string) string {
+	var branch string
+	for _, spec := range r.FetchRefspecs {
+		src, dst, ok := strings.Cut(strings.TrimPrefix(spec, "+"), ":")
+		if !ok || !strings.HasPrefix(src, "refs/heads/") {
+			continue
+		}
+		if prefix, suffix, wildcard := strings.Cut(dst, "*"); wildcard {
+			middle, match := strings.CutPrefix(trackingRef, prefix)
+			middle, end := strings.CutSuffix(middle, suffix)
+			if !match || !end {
+				continue
+			}
+			src = strings.Replace(src, "*", middle, 1)
+		} else if dst != trackingRef {
+			continue
+		}
+		name := strings.TrimPrefix(src, "refs/heads/")
+		if branch != "" && branch != name {
+			return ""
+		}
+		branch = name
+	}
+	return branch
 }
 
 func outputLines(out []byte) []string {
@@ -268,6 +305,30 @@ func (r *Repo) DeleteBranch(name string, force bool) error {
 	return err
 }
 
+// DeleteRemoteBranch deletes the named branch on a configured remote only
+// if its tip still matches the one shown in the repository panel.
+func (r *Repo) DeleteRemoteBranch(remote, name, expected string) error {
+	if err := r.panelRemote(remote); err != nil {
+		return err
+	}
+	if err := r.panelBranch(name); err != nil {
+		return err
+	}
+	if (len(expected) != 40 && len(expected) != 64) || strings.Trim(expected, "0123456789abcdef") != "" {
+		return fmt.Errorf("invalid tip for remote branch %q", name)
+	}
+	remotes, err := r.Remotes()
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(remotes, remote) {
+		return fmt.Errorf("remote %q is no longer configured", remote)
+	}
+	ref := "refs/heads/" + name
+	_, err = r.run(nil, "push", "--no-follow-tags", "--force-with-lease="+ref+":"+expected, "--", remote, ":"+ref)
+	return err
+}
+
 func (r *Repo) AddRemote(name, url string) error {
 	if err := r.panelRemote(name); err != nil {
 		return err
@@ -348,7 +409,7 @@ func (r *Repo) CheckoutTracking(remoteBranch, localName string) error {
 // PanelBranches includes tracking counts and worktree paths for the expanded repository panel.
 func (r *Repo) PanelBranches() ([]Branch, error) {
 	out, err := r.run(nil, "for-each-ref", "--sort=-committerdate",
-		"--format=%(refname)%1f%(committerdate:unix)%1f%(objectname)%1f%(upstream:short)%1f%(upstream:track)%1f%(HEAD)%1f%(symref)%1f%(upstream)%1f%(upstream:remotename)%1f%(subject)", "refs/heads", "refs/remotes")
+		"--format=%(refname)%1f%(committerdate:unix)%1f%(objectname)%1f%(upstream:short)%1f%(upstream:track)%1f%(HEAD)%1f%(symref)%1f%(upstream)%1f%(upstream:remotename)%1f%(upstream:remoteref)%1f%(subject)", "refs/heads", "refs/remotes")
 	if err != nil {
 		return nil, err
 	}
@@ -364,11 +425,11 @@ func (r *Repo) PanelBranches() ([]Branch, error) {
 	}
 	var bs []Branch
 	for _, line := range strings.Split(string(out), "\n") {
-		f := strings.SplitN(line, "\x1f", 10)
-		if len(f) != 10 || f[6] != "" {
+		f := strings.SplitN(line, "\x1f", 11)
+		if len(f) != 11 || f[6] != "" {
 			continue
 		}
-		b := Branch{Hash: f[2], Upstream: f[3], UpstreamRef: f[7], UpstreamRemote: f[8], Current: f[5] == "*", Subject: f[9]}
+		b := Branch{Hash: f[2], Upstream: f[3], UpstreamRef: f[7], UpstreamRemote: f[8], UpstreamHead: f[9], Current: f[5] == "*", Subject: f[10]}
 		switch {
 		case strings.HasPrefix(f[0], "refs/heads/"):
 			b.Name = strings.TrimPrefix(f[0], "refs/heads/")

@@ -469,7 +469,7 @@ func (a *gitContext) scmCommitControls(c *ui.Context) {
 		ui.Box(c.Key("commit-box")).Children(func() {
 			box := a.app.textKeys(ui.TextArea(c.Key("commit-message"), &g.message)).Placeholder(hint).FontSize(12.5).
 				Lines(1, 8).MinHeight(28).MaxHeight(160).Padding(5, 8).Label(locales.ScmCommitMessage())
-			button := a.app.host.ai() != nil || g.writing != nil
+			button := a.app.host.ai() != nil || strings.TrimSpace(a.app.prefs().AIAPIKey) != "" || g.writing != nil
 			if button {
 				box.PaddingEnd(28) // clear of the button at its corner
 			}
@@ -1438,7 +1438,7 @@ func (a *gitContext) scmCommit(c *ui.Context, r scmRow, action *func()) {
 				break
 			}
 			if i < len(prs) {
-				a.prHeadChip(c, cm.Hash, prs[i], lane, badgeW, action)
+				a.prHeadChip(c, cm.Hash, prs[i], lane, min(badgeW, 110), action)
 				continue
 			}
 			a.app.refBadge(c, badges[i-len(prs)], lane, badgeW)
@@ -1487,7 +1487,7 @@ const (
 // each is at most: those that fit beside the start of its subject and its
 // time, past its lead, sharing the room, none narrower than a few letters.
 func (a *app) badgeRoom(n int, indented, lead float32) (shown int, w float32) {
-	const gap, more, least, widest = 6, 30, 48, 110
+	const gap, more, least = 6, 30, 48
 	shown = min(a.badgesShown(indented), n)
 	room := a.window.SidebarWidth - lead - 110
 	for ; shown > 0; shown-- {
@@ -1496,10 +1496,10 @@ func (a *app) badgeRoom(n int, indented, lead float32) (shown int, w float32) {
 			r -= more
 		}
 		if w = r/float32(shown) - gap; w >= least || shown == 1 {
-			return shown, min(max(w, 40), widest)
+			return shown, max(w, 40)
 		}
 	}
-	return 0, widest
+	return 0, 0
 }
 
 // badgesShown is how many branches and tags a commit's row shows before
@@ -1646,15 +1646,21 @@ func (a *app) refBadge(c *ui.Context, b refBadge, lane ui.Color, maxW float32) {
 		fg, bg = mix(lane, p.muted, 0.4), lane.Alpha(0.08)
 	case git.RefTag:
 		fg, bg, icon = p.text, p.hover, iconTag
+		maxW = min(maxW, 110)
 	case git.RefHead:
 		icon = nil
 	}
 	weight := 500
 	if b.Head || b.Kind == git.RefHead {
 		weight = 700
+		fg, bg = p.fillText, p.fill
 	}
-	ui.Row(c).Gap(3).AlignItems(ui.Center).Height(16).Padding(0, 5, 0, 4).Radius(4).Background(bg).
-		MaxWidth(maxW).Shrink(0).Children(func() {
+	chip := ui.Row(c).Gap(3).AlignItems(ui.Center).Height(16).Padding(0, 5, 0, 4).Radius(4).Background(bg).
+		MaxWidth(maxW).Shrink(0)
+	if b.Head {
+		chip.Description(b.label() + locales.PanelCurrentBranch())
+	}
+	chip.Children(func() {
 		if icon != nil {
 			ui.Icon(c, icon).FontSize(10).TextColor(fg).Shrink(0)
 		}
@@ -1702,6 +1708,7 @@ func (a *gitContext) scmCommitMenu(m *ui.Menu, cm *git.Commit, head bool, action
 	if m.Item(locales.ScmCreateBranchHere()).Disabled(moving).Chosen() {
 		*action = func() { a.askRefAt(*cm, false) }
 	}
+	a.scmCommitDeleteBranchMenu(m, cm, moving, action)
 	m.Separator()
 	if m.Item(locales.ScmResetTo(branch)).Disabled(moving || head).Chosen() {
 		*action = func() { a.resetTo(*cm) }
@@ -1748,6 +1755,116 @@ func (a *gitContext) scmCommitMenu(m *ui.Menu, cm *git.Commit, head bool, action
 		}
 	}
 	a.commitToolsMenu(m, *cm, head, action)
+}
+
+func (a *gitContext) scmCommitDeleteBranchMenu(m *ui.Menu, cm *git.Commit, moving bool, action *func()) {
+	if !slices.ContainsFunc(cm.Refs, func(ref git.Ref) bool {
+		return ref.Kind == git.RefBranch || ref.Kind == git.RefRemote
+	}) {
+		return
+	}
+	m.Submenu(locales.PanelDeleteBranch(), func(m *ui.Menu) {
+		for _, ref := range cm.Refs {
+			if ref.Kind != git.RefBranch && ref.Kind != git.RefRemote {
+				continue
+			}
+			b := git.Branch{Name: ref.Name, Hash: cm.Hash, Remote: ref.Kind == git.RefRemote}
+			label := b.Name
+			if b.Remote {
+				label += " — " + locales.PanelDeleteBranchRemote()
+			}
+			if m.Item(label).Disabled(ref.Head).Chosen() {
+				*action = func() { a.askDeleteCommitBranch(b, cm.Refs) }
+			}
+		}
+	}).Disabled(moving)
+}
+
+// Read the branch and its tracking configuration even when the repository
+// panel is closed. The combined option is for branches at this commit.
+func (a *gitContext) askDeleteCommitBranch(b git.Branch, refs []git.Ref) {
+	repo := a.git.repo
+	if !a.live() || !a.git.canMutate() {
+		return
+	}
+	if !b.Remote && !slices.ContainsFunc(refs, func(ref git.Ref) bool { return ref.Kind == git.RefRemote }) {
+		a.askDeletePanelBranch(b, panelBranchTarget{})
+		return
+	}
+	bg.Go(func() {
+		defer recoverCrash()
+		target, err := commitBranchDeleteTarget(repo, b, refs)
+		a.app.post(func() {
+			if a.git.repo != repo || !a.git.canMutate() {
+				return
+			}
+			if err != nil {
+				a.gitFailed(err)
+				return
+			}
+			a.askDeletePanelBranch(b, target)
+		})
+	})
+}
+
+func commitBranchDeleteTarget(repo *git.Repo, b git.Branch, refs []git.Ref) (panelBranchTarget, error) {
+	if b.Remote {
+		return commitTrackingDeleteTarget(repo, b)
+	}
+	branches, err := repo.PanelBranches()
+	if err != nil {
+		return panelBranchTarget{}, err
+	}
+	i := slices.IndexFunc(branches, func(branch git.Branch) bool { return !branch.Remote && branch.Name == b.Name })
+	if i < 0 || branches[i].Hash != b.Hash {
+		return panelBranchTarget{}, fmt.Errorf("branch %q has moved since it was selected", b.Name)
+	}
+	local := branches[i]
+	if local.UpstreamRef != "" {
+		if target := upstreamDeleteTarget(local, branches); target.hash == b.Hash {
+			return target, nil
+		}
+		return panelBranchTarget{}, nil
+	}
+	// Without a configured upstream, match an unambiguous namesake badge
+	// at this commit, and resolve its actual name on the remote.
+	var tracking git.Branch
+	for _, ref := range refs {
+		_, name, _ := strings.Cut(ref.Name, "/")
+		if ref.Kind != git.RefRemote || name != b.Name {
+			continue
+		}
+		if tracking.Name != "" {
+			return panelBranchTarget{}, nil
+		}
+		tracking = git.Branch{Name: ref.Name, Hash: b.Hash, Remote: true}
+	}
+	if tracking.Name == "" {
+		return panelBranchTarget{}, nil
+	}
+	target, _ := commitTrackingDeleteTarget(repo, tracking)
+	return target, nil
+}
+
+func commitTrackingDeleteTarget(repo *git.Repo, tracking git.Branch) (panelBranchTarget, error) {
+	remotes, err := repo.RemoteList()
+	if err != nil {
+		return panelBranchTarget{}, err
+	}
+	var target panelBranchTarget
+	for _, remote := range remotes {
+		if name := remote.TrackedBranch(panelRef(tracking)); name != "" {
+			if target.name != "" {
+				target = panelBranchTarget{}
+				break
+			}
+			target = panelBranchTarget{remote.Name, name, tracking.Hash}
+		}
+	}
+	if target.name == "" {
+		return panelBranchTarget{}, fmt.Errorf("no unique remote branch for %q", tracking.Name)
+	}
+	return target, nil
 }
 
 // toggleAllBranches has the commits show every branch and tag, or only

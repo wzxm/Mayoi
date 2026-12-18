@@ -61,7 +61,7 @@ func (a *app) sidebar(c *ui.Context) {
 					actions = 3
 				}
 			case sessions:
-				title, actions = locales.SidebarTitleSessions(), 1
+				title, actions = locales.SidebarTitleSessions(), 2
 				if a.sessions.archived {
 					title, short = locales.SidebarTitleSessionsArchived(), locales.SidebarTitleSessionsArchivedShort()
 				}

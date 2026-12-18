@@ -647,6 +647,29 @@ func (r *Repo) Branches() ([]string, error) {
 	return refs.Branches, err
 }
 
+// BranchesContaining returns the local and remote-tracking branches whose
+// history includes hash, including branches that point directly to it.
+func (r *Repo) BranchesContaining(hash string) ([]Ref, error) {
+	out, err := r.run(nil, "for-each-ref", "--contains="+hash, "--sort=refname",
+		"--format=%(refname)%09%(symref)%09%(HEAD)", "refs/heads", "refs/remotes")
+	if err != nil {
+		return nil, err
+	}
+	var refs []Ref
+	for line := range strings.SplitSeq(string(out), "\n") {
+		f := strings.SplitN(line, "\t", 3)
+		if len(f) != 3 {
+			continue
+		}
+		if name, ok := strings.CutPrefix(f[0], "refs/heads/"); ok {
+			refs = append(refs, Ref{Name: name, Kind: RefBranch, Head: f[2] == "*"})
+		} else if name, ok := strings.CutPrefix(f[0], "refs/remotes/"); ok && f[1] == "" {
+			refs = append(refs, Ref{Name: name, Kind: RefRemote})
+		}
+	}
+	return refs, nil
+}
+
 // Branch is a branch, local or of a remote, and its last commit.
 type Branch struct {
 	Name           string // as "main", or "origin/main" for a remote's
@@ -658,6 +681,7 @@ type Branch struct {
 	Upstream       string // display name
 	UpstreamRef    string // full ref used for revision operations
 	UpstreamRemote string // configured remote, or "." for a local upstream
+	UpstreamHead   string // the full ref on the upstream remote
 	WorktreePath   string // the linked or other worktree where this branch is checked out
 	Ahead, Behind  int
 	Gone, Current  bool

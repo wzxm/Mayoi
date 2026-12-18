@@ -9104,6 +9104,60 @@ func (msgs Messages) PanelDeleteBranchQuestion(name string) string {
 	return Catalog.Format(msgs.locale, "panelDeleteBranchQuestion", map[string]any{"name": name})
 }
 
+// PanelDeleteBranchLocal says "Local Only"
+// in the language the app shows.
+func PanelDeleteBranchLocal() string { return In(i18n.Locale()).PanelDeleteBranchLocal() }
+
+// PanelDeleteBranchLocal says "Local Only"
+// in the language of msgs.
+func (msgs Messages) PanelDeleteBranchLocal() string {
+	return Catalog.Format(msgs.locale, "panelDeleteBranchLocal", nil)
+}
+
+// PanelDeleteBranchRemote says "Remote Only"
+// in the language the app shows.
+func PanelDeleteBranchRemote() string { return In(i18n.Locale()).PanelDeleteBranchRemote() }
+
+// PanelDeleteBranchRemote says "Remote Only"
+// in the language of msgs.
+func (msgs Messages) PanelDeleteBranchRemote() string {
+	return Catalog.Format(msgs.locale, "panelDeleteBranchRemote", nil)
+}
+
+// PanelDeleteBranchBoth says "Local and Remote"
+// in the language the app shows.
+func PanelDeleteBranchBoth() string { return In(i18n.Locale()).PanelDeleteBranchBoth() }
+
+// PanelDeleteBranchBoth says "Local and Remote"
+// in the language of msgs.
+func (msgs Messages) PanelDeleteBranchBoth() string {
+	return Catalog.Format(msgs.locale, "panelDeleteBranchBoth", nil)
+}
+
+// PanelDeleteRemoteBranchDetail says "This deletes branch {name} on remote {remote}."
+// in the language the app shows.
+func PanelDeleteRemoteBranchDetail(name string, remote string) string {
+	return In(i18n.Locale()).PanelDeleteRemoteBranchDetail(name, remote)
+}
+
+// PanelDeleteRemoteBranchDetail says "This deletes branch {name} on remote {remote}."
+// in the language of msgs.
+func (msgs Messages) PanelDeleteRemoteBranchDetail(name string, remote string) string {
+	return Catalog.Format(msgs.locale, "panelDeleteRemoteBranchDetail", map[string]any{"name": name, "remote": remote})
+}
+
+// PanelDeleteRemoteBranchFailed says "Local branch {name} was deleted, but remote deletion failed"
+// in the language the app shows.
+func PanelDeleteRemoteBranchFailed(name string) string {
+	return In(i18n.Locale()).PanelDeleteRemoteBranchFailed(name)
+}
+
+// PanelDeleteRemoteBranchFailed says "Local branch {name} was deleted, but remote deletion failed"
+// in the language of msgs.
+func (msgs Messages) PanelDeleteRemoteBranchFailed(name string) string {
+	return Catalog.Format(msgs.locale, "panelDeleteRemoteBranchFailed", map[string]any{"name": name})
+}
+
 // PanelEditFetchURL says "Edit Fetch URL…"
 // in the language the app shows.
 func PanelEditFetchURL() string { return In(i18n.Locale()).PanelEditFetchURL() }
@@ -16646,6 +16700,46 @@ func (msgs Messages) PrefDescAiSecretFiles() string {
 	return Catalog.Format(msgs.locale, "prefDescAiSecretFiles", nil)
 }
 
+// PrefTitleAiApiKey says "AI API Key"
+// in the language the app shows.
+func PrefTitleAiApiKey() string { return In(i18n.Locale()).PrefTitleAiApiKey() }
+
+// PrefTitleAiApiKey says "AI API Key"
+// in the language of msgs.
+func (msgs Messages) PrefTitleAiApiKey() string {
+	return Catalog.Format(msgs.locale, "prefTitleAiApiKey", nil)
+}
+
+// PrefDescAiApiKey says "Your own DeepSeek API key for AI commit messages, used instead of Mon's AI gateway without signing in. It stays on th…"
+// in the language the app shows.
+func PrefDescAiApiKey() string { return In(i18n.Locale()).PrefDescAiApiKey() }
+
+// PrefDescAiApiKey says "Your own DeepSeek API key for AI commit messages, used instead of Mon's AI gateway without signing in. It stays on th…"
+// in the language of msgs.
+func (msgs Messages) PrefDescAiApiKey() string {
+	return Catalog.Format(msgs.locale, "prefDescAiApiKey", nil)
+}
+
+// PrefTitleAiBaseUrl says "AI Base URL"
+// in the language the app shows.
+func PrefTitleAiBaseUrl() string { return In(i18n.Locale()).PrefTitleAiBaseUrl() }
+
+// PrefTitleAiBaseUrl says "AI Base URL"
+// in the language of msgs.
+func (msgs Messages) PrefTitleAiBaseUrl() string {
+	return Catalog.Format(msgs.locale, "prefTitleAiBaseUrl", nil)
+}
+
+// PrefDescAiBaseUrl says "Where your own AI API key's API is, as https://api.deepseek.com or with /v1. Empty uses DeepSeek's."
+// in the language the app shows.
+func PrefDescAiBaseUrl() string { return In(i18n.Locale()).PrefDescAiBaseUrl() }
+
+// PrefDescAiBaseUrl says "Where your own AI API key's API is, as https://api.deepseek.com or with /v1. Empty uses DeepSeek's."
+// in the language of msgs.
+func (msgs Messages) PrefDescAiBaseUrl() string {
+	return Catalog.Format(msgs.locale, "prefDescAiBaseUrl", nil)
+}
+
 // PrefTitleVim says "Vim Mode"
 // in the language the app shows.
 func PrefTitleVim() string { return In(i18n.Locale()).PrefTitleVim() }
@@ -17264,6 +17358,26 @@ func PrefHintAiModel() string { return In(i18n.Locale()).PrefHintAiModel() }
 // in the language of msgs.
 func (msgs Messages) PrefHintAiModel() string {
 	return Catalog.Format(msgs.locale, "prefHintAiModel", nil)
+}
+
+// PrefHintAiApiKey says "Mon's AI gateway"
+// in the language the app shows.
+func PrefHintAiApiKey() string { return In(i18n.Locale()).PrefHintAiApiKey() }
+
+// PrefHintAiApiKey says "Mon's AI gateway"
+// in the language of msgs.
+func (msgs Messages) PrefHintAiApiKey() string {
+	return Catalog.Format(msgs.locale, "prefHintAiApiKey", nil)
+}
+
+// PrefHintAiBaseUrl says "https://api.deepseek.com"
+// in the language the app shows.
+func PrefHintAiBaseUrl() string { return In(i18n.Locale()).PrefHintAiBaseUrl() }
+
+// PrefHintAiBaseUrl says "https://api.deepseek.com"
+// in the language of msgs.
+func (msgs Messages) PrefHintAiBaseUrl() string {
+	return Catalog.Format(msgs.locale, "prefHintAiBaseUrl", nil)
 }
 
 // MenuPlugins says "Plugins"
@@ -19814,6 +19928,80 @@ func SessionsArchiveN(count int) string { return In(i18n.Locale()).SessionsArchi
 // in the language of msgs.
 func (msgs Messages) SessionsArchiveN(count int) string {
 	return Catalog.Format(msgs.locale, "sessionsArchiveN", map[string]any{"count": count})
+}
+
+// SessionsNew says "New Session"
+// in the language the app shows.
+func SessionsNew() string { return In(i18n.Locale()).SessionsNew() }
+
+// SessionsNew says "New Session"
+// in the language of msgs.
+func (msgs Messages) SessionsNew() string {
+	return Catalog.Format(msgs.locale, "sessionsNew", nil)
+}
+
+// SessionsAgentUnavailable says "{agent} could not start because {command} was not found on PATH."
+// in the language the app shows.
+func SessionsAgentUnavailable(agent string, command string) string {
+	return In(i18n.Locale()).SessionsAgentUnavailable(agent, command)
+}
+
+// SessionsAgentUnavailable says "{agent} could not start because {command} was not found on PATH."
+// in the language of msgs.
+func (msgs Messages) SessionsAgentUnavailable(agent string, command string) string {
+	return Catalog.Format(msgs.locale, "sessionsAgentUnavailable", map[string]any{"agent": agent, "command": command})
+}
+
+// SessionsDelete says "Delete Session…"
+// in the language the app shows.
+func SessionsDelete() string { return In(i18n.Locale()).SessionsDelete() }
+
+// SessionsDelete says "Delete Session…"
+// in the language of msgs.
+func (msgs Messages) SessionsDelete() string {
+	return Catalog.Format(msgs.locale, "sessionsDelete", nil)
+}
+
+// SessionsDeleteQuestion says "{count, plural, one {Delete this archived session?} other {Delete these # archived sessions?}}"
+// in the language the app shows.
+func SessionsDeleteQuestion(count int) string { return In(i18n.Locale()).SessionsDeleteQuestion(count) }
+
+// SessionsDeleteQuestion says "{count, plural, one {Delete this archived session?} other {Delete these # archived sessions?}}"
+// in the language of msgs.
+func (msgs Messages) SessionsDeleteQuestion(count int) string {
+	return Catalog.Format(msgs.locale, "sessionsDeleteQuestion", map[string]any{"count": count})
+}
+
+// SessionsDeleteDetail says "The agent’s session data will move to the {trash}."
+// in the language the app shows.
+func SessionsDeleteDetail(trash string) string { return In(i18n.Locale()).SessionsDeleteDetail(trash) }
+
+// SessionsDeleteDetail says "The agent’s session data will move to the {trash}."
+// in the language of msgs.
+func (msgs Messages) SessionsDeleteDetail(trash string) string {
+	return Catalog.Format(msgs.locale, "sessionsDeleteDetail", map[string]any{"trash": trash})
+}
+
+// SessionsDeleteUnavailable says "Only closed archived sessions with local session data can be deleted."
+// in the language the app shows.
+func SessionsDeleteUnavailable() string { return In(i18n.Locale()).SessionsDeleteUnavailable() }
+
+// SessionsDeleteUnavailable says "Only closed archived sessions with local session data can be deleted."
+// in the language of msgs.
+func (msgs Messages) SessionsDeleteUnavailable() string {
+	return Catalog.Format(msgs.locale, "sessionsDeleteUnavailable", nil)
+}
+
+// SessionsDeleted says "{count, plural, one {Moved # session to the {trash}} other {Moved # sessions to the {trash}}}"
+// in the language the app shows.
+func SessionsDeleted(count int, trash string) string {
+	return In(i18n.Locale()).SessionsDeleted(count, trash)
+}
+
+// SessionsDeleted says "{count, plural, one {Moved # session to the {trash}} other {Moved # sessions to the {trash}}}"
+// in the language of msgs.
+func (msgs Messages) SessionsDeleted(count int, trash string) string {
+	return Catalog.Format(msgs.locale, "sessionsDeleted", map[string]any{"count": count, "trash": trash})
 }
 
 // SessionsRestore says "Restore"

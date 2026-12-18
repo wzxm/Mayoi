@@ -125,6 +125,55 @@ func TestSessionsArchiveAndRestore(t *testing.T) {
 
 // Several sessions chosen go to Archived together with Delete, the
 // choice moving to the row left, and Undo brings them all back.
+func TestSessionsDeleteArchivedTranscript(t *testing.T) {
+	skipOnWindows(t, "the sessions' folders are POSIX paths")
+	hs := newHarness(t, true)
+	a, tt := hs.a, hs.tt
+	home := agentHome(t, hs.root)
+	file := filepath.Join(home, ".claude", "projects", "p-here", "here.jsonl")
+	a.showSessions()
+	hs.settle()
+	s := a.sessionRows()[0]
+	a.archiveSessions([]agents.Session{s}, false)
+	a.toggleArchivedSessions()
+	hs.settle()
+	openDelete := func() {
+		t.Helper()
+		if err := tt.RightClick("fix here"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.ChooseMenuItem(locales.SessionsDelete()); err != nil {
+			t.Fatal(err)
+		}
+		hs.settle()
+		if a.confirm == nil || len(hs.h.trashed) != 0 {
+			t.Fatal("expected confirmation before moving the session to Trash")
+		}
+	}
+	openDelete()
+	if err := tt.Click(locales.ButtonCancel()); err != nil {
+		t.Fatal(err)
+	}
+	hs.settle()
+	if _, err := os.Stat(file); err != nil || !a.settings.IsArchived(sessionRef(s)) {
+		t.Fatalf("cancel changed the archived session: %v", err)
+	}
+	openDelete()
+	if err := tt.Click(locales.ButtonDelete()); err != nil {
+		t.Fatal(err)
+	}
+	hs.settle()
+	if len(hs.h.trashed) != 1 || hs.h.trashed[0] != file || a.settings.IsArchived(sessionRef(s)) || len(a.sessionRows()) != 0 {
+		t.Fatalf("trash=%v, archived=%v, visible=%q", hs.h.trashed, a.settings.IsArchived(sessionRef(s)), sessionIDs(a.sessionRows()))
+	}
+	a.toggleArchivedSessions()
+	a.readSessionsNow()
+	hs.settle()
+	if len(a.sessionRows()) != 0 {
+		t.Fatal("deleted session returned after rescanning")
+	}
+}
+
 func TestSessionsArchiveSeveral(t *testing.T) {
 	hs := newHarness(t, true)
 	st := sessionsOfToday(t, hs, 4)

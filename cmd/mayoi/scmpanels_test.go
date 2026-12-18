@@ -148,6 +148,73 @@ func TestScmBranchRemotePanels(t *testing.T) {
 	}
 }
 
+func TestScmPanelDeleteLocalAndRemoteBranches(t *testing.T) {
+	hs := newHarness(t, true)
+	run := hs.gitRepo()
+	a := hs.a
+	path := filepath.Join(t.TempDir(), "remote.git")
+	run("init", "-q", "--bare", path)
+	run("remote", "add", "origin", path)
+	for _, name := range []string{"local-only", "remote-only", "both"} {
+		run("branch", name)
+		run("push", "-qu", "origin", name+":refs/heads/review/"+name)
+	}
+	run("push", "-q", "origin", "HEAD:refs/heads/review/direct")
+	a.settings.ScmRepositoryOpen = true
+	a.run("view.scm")
+	hs.settleGit()
+	settleScmPanels(t, hs)
+	chooseDelete := func(row string) *confirm {
+		t.Helper()
+		if err := hs.tt.RightClick(row); err != nil {
+			t.Fatal(err)
+		}
+		if err := hs.tt.ChooseMenuItem(locales.PanelDeleteBranch()); err != nil {
+			t.Fatal(err)
+		}
+		hs.settle()
+		if a.confirm == nil || a.git.pending != 0 {
+			t.Fatal("expected confirmation before deleting a branch")
+		}
+		return a.confirm
+	}
+	for choice, name := range []string{"local-only", "remote-only", "both"} {
+		cf := chooseDelete(name)
+		if len(cf.choices) != 3 || cf.choice != 0 || !strings.Contains(cf.choices[1].message, "review/"+name) {
+			t.Fatalf("unexpected delete options for %s: %+v", name, cf.choices)
+		}
+		if err := hs.tt.Click(cf.choices[choice].label); err != nil {
+			t.Fatal(err)
+		}
+		if err := hs.tt.Click(locales.ButtonDelete()); err != nil {
+			t.Fatal(err)
+		}
+		hs.settleGit()
+		settleScmPanels(t, hs)
+		local := run("for-each-ref", "--format=%(refname)", "refs/heads/"+name) != ""
+		remote := run("ls-remote", "--heads", "origin", "refs/heads/review/"+name) != ""
+		if local != (choice == 1) || remote != (choice == 0) {
+			t.Fatalf("%s after delete: local=%v remote=%v", name, local, remote)
+		}
+	}
+	a.switchScmPanelTab(scmRemotesTab)
+	settleScmPanels(t, hs)
+	a.activateScmPanelRow(findPanelRow(t, hs, "panel:remote:origin"))
+	settleScmPanels(t, hs)
+	cf := chooseDelete("origin/review/direct")
+	if len(cf.choices) != 0 || !strings.Contains(cf.message, "review/direct") {
+		t.Fatalf("unexpected remote-only confirmation: %q", cf.message)
+	}
+	if err := hs.tt.Click(locales.ButtonDelete()); err != nil {
+		t.Fatal(err)
+	}
+	hs.settleGit()
+	settleScmPanels(t, hs)
+	if got := run("ls-remote", "--heads", "origin", "refs/heads/review/direct"); got != "" {
+		t.Fatalf("remote branch survived direct deletion: %q", got)
+	}
+}
+
 func TestScmPanelWorktreeBranches(t *testing.T) {
 	hs := newHarness(t, true)
 	run := hs.gitRepo()

@@ -470,7 +470,9 @@ Panel data loads when it is opened, and branch history loads when that branch is
 
 Branch rows offer checkout and pull; a remote branch's **Fetch Remote** fetches its whole remote. Context menus offer
 branch creation, rename, deletion, merge and rebase, and remote creation, URL editing, removal, fetch and prune.
-Deletion refuses unmerged branches. **Refresh** rereads local refs; **Fetch** contacts the remote.
+Local deletion refuses unmerged branches. For a branch with a remote upstream, **Delete Branch…** offers local only,
+remote only, or both. A branch under **Remotes** can also be deleted directly. Remote deletion refuses a branch whose
+tip changed since the panel last read it. **Refresh** rereads local refs; **Fetch** contacts the remote.
 
 When the branch has a pull request on GitHub, its number, how its checks went and its review show beside the branch in
 source control and the status bar; click it to open its changes in a tab, or right-click it for **Open on GitHub**. It
@@ -680,13 +682,16 @@ agent's own command, as `claude --resume <id>` with `CLAUDE_CONFIG_DIR` for a fo
 resume it and copy the command, as they do on the chosen row while the list has the keyboard, where ⌘C copies the
 command. Sessions of a folder that
 is gone say so instead. The view reads only the start and end of each transcript, again as files change, while it shows.
+**New Session** in the view's title starts the selected agent in a terminal tab in the current project. The agent's CLI
+must be on the shell's PATH. A session appears in the list once the agent records it.
 
 A row's menu, its archive button or ⌫ in the list archives a session, or every session chosen: it leaves the list, as
 it stays after the sessions are read again and after a restart, and a toast offers **Undo**. The archive button in
 the view's title, or **View → Archived Sessions**, lists the archived ones instead, with the same search and **This
 Project** and **All Projects**; there the menu, the button or ⌫ restores them, and resuming one brings it back to the
 list too. Archiving only hides a session: Mayoi keeps which are archived in its own `state.json`, by agent, Claude
-Code folder and id, and leaves the agent's files and any terminal the session runs in alone.
+Code folder and id, and leaves the agent's files and any terminal the session runs in alone. For a closed archived
+session stored by a built-in agent, **Delete Session…** moves the agent's session data to the system Trash.
 
 With `terminalBackend` set to `"hc"`, a session that runs in a terminal of herdr-core, in this window, another or the
 Herdr app, has a dot in the color of what it says it does (OSC 7501), and says it: working, waiting for you, done or

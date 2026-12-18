@@ -121,6 +121,8 @@ takes its default.
 | `syncIgnored`           | none          | Keys, `"settings.json"`, `"keybindings.json"`               | The [settings sync](#settings-sync) panel      |
 | `aiModel`               | `""`          | `""` (`deepseek-flash`), or a model of the AI gateway       | Only this file                                 |
 | `aiSecretFiles`         | none          | Patterns of files AI commit messages send by name only      | Only this file                                 |
+| `aiApiKey`              | `""`          | Your own DeepSeek API key for AI commit messages            | Only this file, and never synced               |
+| `aiBaseUrl`             | `""`          | Your own key's API, `https://api.deepseek.com` when empty     | Only this file, and never synced               |
 | `crashReports`          | `""`          | `""` (ask), `"always"`, `"never"`                           | **Don't ask again** when Mayoi asks           |
 | `restoreWindows`        | `""`          | `""` (every window as you left it), `"none"` (the welcome page) | **Settings → General**                    |
 | `usageStats`            | `true`        | `true`, `false`                                             | Only this file                                 |
@@ -376,6 +378,12 @@ differ in width lines them up only roughly.
 - **`confirmBeforeQuit`** asks before `Cmd+Q` and **Mayoi → Quit Mayoi** quit, on macOS. Quitting from the Dock, to
   update, to log out or shut down, and closing the last window never ask. **Don't ask again** turns it off once you
   choose **Quit**; **Settings → General → Confirm Before Quit** turns it back on.
+- **`aiApiKey`** is your own DeepSeek API key. With it, **Write Commit Message with AI** asks DeepSeek's API
+  directly, without signing in to Mon, and uses the model `deepseek-chat` when `aiModel` is empty. The key stays on
+  this machine: settings sync never sends it, and never takes one from your account.
+- **`aiBaseUrl`** is where that key's API is, as `https://api.deepseek.com`, `https://api.deepseek.com/v1` or another
+  OpenAI-compatible API. It stays on this machine too. A folder's `.mayoi/settings.json` can't set `aiApiKey` or
+  `aiBaseUrl`.
 - **`aiSecretFiles`** adds patterns of files whose lines **Write Commit Message with AI** never sends, after
   Mayoi's own list of `.env` files, keys and credentials. A name matches in any folder, a path such as
   `config/prod.yml` matches the end of a file's path, and `/config/prod.yml` its start. `**` is any run of folders,

@@ -62,6 +62,9 @@ type gitState struct {
 	// changes, for the history to be read again.
 	refsMeta time.Time
 	refsGen  int
+	// Branch membership is read on hover and cached until the refs change.
+	commitBranches    map[string]*commitBranchesRead
+	commitBranchesGen int
 
 	// busy names the command running in the background, as "Pushing…",
 	// which the status bar shows; "" while none. pending counts the

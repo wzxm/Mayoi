@@ -328,6 +328,15 @@ type Prefs struct {
 	// AIModel is the model of Mon's AI gateway that writes commit
 	// messages, "" for Mayoi's choice.
 	AIModel string `json:"aiModel,omitempty"`
+	// AIAPIKey is the person's own DeepSeek API key that writes commit
+	// messages, "" to use Mon's AI gateway. It stays on this machine:
+	// settings sync never sends it, and a folder can't set it.
+	AIAPIKey string `json:"aiApiKey,omitempty"`
+	// AIBaseURL is where the person's own key's API is, as
+	// "https://api.deepseek.com" or with "/v1", "" for DeepSeek's. A
+	// folder can't set it, so that a repository can't send the key
+	// elsewhere.
+	AIBaseURL string `json:"aiBaseUrl,omitempty"`
 	// AISecretFiles are patterns of files whose lines a commit message's
 	// AI never sees, after Mayoi's own: a name, or the end of a path with
 	// "/", its start with "/" first, "**" for any folders, "/" last for a
@@ -751,6 +760,8 @@ func (p *Prefs) normalize() {
 	p.ColumnGuides = slices.Compact(p.ColumnGuides)
 	p.FontFeatures = slices.DeleteFunc(p.FontFeatures, func(f string) bool { return strings.TrimSpace(f) == "" })
 	p.AISecretFiles = slices.DeleteFunc(p.AISecretFiles, func(f string) bool { return strings.TrimSpace(f) == "" })
+	p.AIAPIKey = strings.TrimSpace(p.AIAPIKey)
+	p.AIBaseURL = strings.TrimSpace(p.AIBaseURL)
 	if p.TerminalFontSize != 0 {
 		p.TerminalFontSize = clamp(p.TerminalFontSize, 9, 28)
 	}
@@ -1290,8 +1301,10 @@ func (s *Settings) OnPrefsWritten(fn func()) {
 // projects on the rail, by folders of this machine, and the hc to run
 // with its environment, which may hold secrets and runs as a terminal
 // opens, and the folders of Claude Code of this machine, and whether its
-// Claude Code takes Mayoi's theme, which writes the config of this machine.
-var unsynced = []string{"scmRepositoryOpen", "scmRemotes", "syncIgnored", "projectTabStyle", "terminalShell", "terminalShellArgs", "terminalBackendHcPath", "terminalBackendHcEnv", "agentSessionsClaudeDirs", "terminalClaudeTheme"}
+// Claude Code takes Mayoi's theme, which writes the config of this machine,
+// and the person's own AI key and where it goes, which are secrets of this
+// machine and not sent to the account.
+var unsynced = []string{"scmRepositoryOpen", "scmRemotes", "syncIgnored", "projectTabStyle", "terminalShell", "terminalShellArgs", "terminalBackendHcPath", "terminalBackendHcEnv", "agentSessionsClaudeDirs", "terminalClaudeTheme", "aiApiKey", "aiBaseUrl"}
 
 // PrefKeys are the keys of the preferences in the settings' file.
 var PrefKeys = func() []string {

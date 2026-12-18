@@ -13,6 +13,7 @@ import (
 
 	"mayoi/internal/git"
 	"mayoi/internal/settings"
+	"mayoi/locales"
 )
 
 func scmSelectionFixture(t *testing.T, tree bool) *harness {
@@ -241,6 +242,76 @@ func TestScmSelectionDiscard(t *testing.T) {
 	hs.settle()
 	if hs.a.confirm == nil || hs.a.confirm.title != "Move a.txt to "+trashName()+"?" {
 		t.Fatalf("discard of an unselected row: %+v", hs.a.confirm)
+	}
+}
+
+func TestScmCommitBranchNameUsesSidebarWidth(t *testing.T) {
+	hs := newHarness(t, true)
+	git := hs.gitRepo()
+	const branch = "feature/v4.5.13.0/full-branch-name"
+	const label = branch + " ⇄ origin"
+	git("switch", "-qc", branch)
+	git("commit", "--allow-empty", "-qm", "Branch tip")
+	git("update-ref", "refs/remotes/origin/"+branch, "HEAD")
+	hs.a.run("view.scm")
+	hs.a.window.SidebarWidth = 450
+	hs.settleGit()
+	wide, ok := hs.tt.Find(label)
+	if !ok || wide.W <= 110 {
+		t.Fatalf("full branch label at 450 px: %v, found %v", wide, ok)
+	}
+	hs.shot("commit-branch-name-wide")
+	hs.a.window.SidebarWidth = 245
+	hs.settle()
+	narrow, ok := hs.tt.Find(label)
+	if !ok || narrow.W >= wide.W || narrow.H != wide.H {
+		t.Fatalf("branch label should fit on one line at both widths: %v -> %v, found %v", wide, narrow, ok)
+	}
+	hs.shot("commit-branch-name-narrow")
+}
+
+func TestScmCommitDotShowsContainingBranches(t *testing.T) {
+	hs := newHarness(t, true)
+	run := hs.gitRepo()
+	run("branch", "unrelated")
+	run("switch", "-qc", "topic/分支")
+	run("commit", "--allow-empty", "-qm", "Shared change")
+	run("switch", "-q", "main")
+	run("commit", "--allow-empty", "-qm", "Main change")
+	run("merge", "-q", "--no-ff", "-m", "Merge topic", "topic/分支")
+	run("update-ref", "refs/remotes/origin/main", "HEAD")
+	run("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	run("switch", "-q", "topic/分支")
+	run("commit", "--allow-empty", "-qm", "Topic tip")
+	run("update-ref", "refs/remotes/origin/topic/分支", "HEAD")
+	run("update-ref", "refs/remotes/origin/remote-only", "HEAD")
+	run("switch", "-q", "main")
+	hs.a.run("view.scm")
+	hs.settleGit()
+	row, found := hs.tt.Find("Shared change")
+	arrow, hasArrow := hs.tt.Find(locales.ScmShowCommitFiles())
+	if !found || !hasArrow {
+		t.Fatalf("commit row or file toggle missing: %v", hs.tt.Texts())
+	}
+	graph := hs.a.rootRepository().historyGraph()
+	i := slices.IndexFunc(hs.a.git.history, func(cm git.Commit) bool { return cm.Subject == "Shared change" })
+	if i < 0 || i >= len(graph) {
+		t.Fatal("shared commit missing from the graph")
+	}
+	hs.tt.Move(arrow.X+arrow.W+12+float32(graph[i].lane)*graphLaneW, row.Y+row.H/2)
+	hs.settle()
+	hs.tt.Advance(time.Second)
+	hs.settle()
+	texts := hs.tt.Texts()
+	card := slices.Index(texts, hs.a.git.history[i].Short())
+	if card < 0 {
+		t.Fatalf("no hover card for the shared commit: %v", texts)
+	}
+	fields := texts[card+1:]
+	branches := slices.Index(fields, locales.PanelBranches())
+	want := []string{"main ⇄ origin", "topic/分支 ⇄ origin", "origin/remote-only"}
+	if branches < 0 || !slices.Equal(fields[branches+1:], want) {
+		t.Fatalf("hover card fields %v, want branches %v", fields, want)
 	}
 }
 

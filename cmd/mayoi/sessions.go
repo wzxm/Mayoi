@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -177,10 +178,17 @@ func (a *app) readSessions() {
 	st := &a.sessions
 	if st.read.Start("", sessionsEvery) {
 		e := a.agentEnv()
+		version := st.version
 		bg.Go(func() {
 			ss := agentScanner.Scan(e)
 			a.post(func() {
 				if !st.read.Done("") {
+					return
+				}
+				if st.version != version {
+					st.readAgain = false
+					st.read.Expire()
+					a.invalidate()
 					return
 				}
 				st.sessions, st.loaded = ss, true
@@ -1369,6 +1377,9 @@ func (a *app) sessionRow(c *ui.Context, l sessionLine, now time.Time, choice *se
 			restore := st.archived
 			*action = func() { a.archiveSessions(ids, restore) }
 		}
+		if st.archived && m.Item(locales.SessionsDelete()).Disabled(!a.canTrashSessions(ids)).Chosen() {
+			*action = func() { a.askTrashSessions(ids) }
+		}
 	})
 	if !going && isFile(s.Transcript) {
 		f := &fileDrag{path: s.Transcript}
@@ -1711,6 +1722,9 @@ func (a *app) sessionActions(c *ui.Context, s agents.Session, action *func()) {
 	if a.smallButton(c, icon, label) {
 		*action = func() { a.archiveSessions([]agents.Session{s}, restore) }
 	}
+	if restore && a.canTrashSessions([]agents.Session{s}) && a.smallButton(c, iconTrash, locales.SessionsDelete()) {
+		*action = func() { a.askTrashSessions([]agents.Session{s}) }
+	}
 }
 
 // sessionRef is what tells the session s apart as it is archived: its
@@ -1767,6 +1781,53 @@ func (a *app) archiveSessions(ss []agents.Session, restore bool) {
 	}})
 }
 
+func (a *app) canTrashSessions(ss []agents.Session) bool {
+	for _, s := range ss {
+		key := liveKey(s.Harness, s.ID)
+		if s.TrashPath() == "" || !a.settings.IsArchived(sessionRef(s)) || a.sessions.open[key].t != nil {
+			return false
+		}
+		if _, running := a.sessions.running[key]; running {
+			return false
+		}
+	}
+	return len(ss) > 0
+}
+
+func (a *app) askTrashSessions(ss []agents.Session) {
+	if !a.canTrashSessions(ss) {
+		return
+	}
+	a.present(&confirm{title: locales.SessionsDeleteQuestion(len(ss)),
+		message: locales.SessionsDeleteDetail(trashName()), ok: locales.ButtonDelete(), danger: true, run: func() {
+			if !a.canTrashSessions(ss) {
+				a.fail("%s", locales.SessionsDeleteUnavailable())
+				return
+			}
+			var deleted []settings.SessionRef
+			for _, s := range ss {
+				if err := a.host.trash(s.TrashPath()); err != nil {
+					a.fail("%s", locales.FailMoveTo(s.Label(), trashName(), err.Error()))
+					continue
+				}
+				deleted = append(deleted, sessionRef(s))
+			}
+			if len(deleted) == 0 {
+				return
+			}
+			a.settings.Unarchive(deleted)
+			for _, p := range a.projects() {
+				st := &p.sessions
+				st.sessions = slices.DeleteFunc(st.sessions, func(s agents.Session) bool {
+					return slices.Contains(deleted, sessionRef(s))
+				})
+				st.version++
+				p.readSessionsNow()
+			}
+			a.tell(note{message: locales.SessionsDeleted(len(deleted), trashName())})
+		}})
+}
+
 // archivedChanged has every project's Sessions view list the sessions
 // again, as which are archived changed.
 func (a *app) archivedChanged() {
@@ -1789,9 +1850,15 @@ func (a *app) toggleArchivedSessions() {
 	a.showSessions()
 }
 
-// sessionsTitleActions are the buttons of the Sessions view's title: one
-// shows the sessions archived, or the others again, marked while it does.
+// sessionsTitleActions starts new sessions and switches to Archived.
 func (a *app) sessionsTitleActions(c *ui.Context) {
+	a.iconButton(c.Key("new-session"), iconPlus, locales.SessionsNew(), false).Menu(func(m *ui.Menu) {
+		for _, ag := range agents.All() {
+			if ag.Command != "" && m.Item(ag.Name).Chosen() {
+				a.startAgentSession(ag)
+			}
+		}
+	})
 	st := &a.sessions
 	b := a.iconButton(c, iconArchive, a.withKey(locales.CmdViewArchivedSessions(), "view.archivedSessions"), st.archived)
 	if st.archived {
@@ -1801,6 +1868,36 @@ func (a *app) sessionsTitleActions(c *ui.Context) {
 	if b.Clicked() {
 		a.post(a.toggleArchivedSessions)
 	}
+}
+
+func (a *app) startAgentSession(ag agents.Agent) {
+	dir := a.folder()
+	if ag.Command == "" || !a.hasSessions() {
+		return
+	}
+	bg.Go(func() {
+		<-shellPathReady
+		_, err := exec.LookPath(ag.Command)
+		a.post(func() {
+			if a.folder() != dir {
+				return
+			}
+			if err != nil {
+				a.fail("%s", locales.SessionsAgentUnavailable(ag.Name, ag.Command))
+				return
+			}
+			t := a.startTerminal(dir)
+			if t == nil {
+				return
+			}
+			if a.sessions.archived {
+				a.toggleArchivedSessions()
+			}
+			t.agent, t.sessionTitle, t.program = ag.ID, ag.Name, ag.Command
+			a.terminalInColumn(t, true)
+			t.term.Send([]byte(ag.Command + "\r"))
+		})
+	})
 }
 
 // wordSpans is text in spans of normal, with each run of it that one of

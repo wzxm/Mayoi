@@ -93,6 +93,41 @@ func TestPanelBranchActions(t *testing.T) {
 	}
 }
 
+func TestPanelDeleteRemoteBranchUsesTrackingTip(t *testing.T) {
+	r, git := repo(t)
+	path := filepath.Join(t.TempDir(), "remote.git")
+	git("init", "-q", "--bare", path)
+	git("remote", "add", "origin", path)
+	git("config", "remote.origin.fetch", "+refs/heads/review/*:refs/remotes/origin/*")
+	git("branch", "team/topic")
+	git("push", "-q", "origin", "HEAD:refs/heads/review/team/topic")
+	git("fetch", "-q", "origin")
+	remote, err := r.RemoteURLs("origin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := remote.TrackedBranch("refs/remotes/origin/team/topic")
+	if name != "review/team/topic" {
+		t.Fatalf("tracked branch = %q", name)
+	}
+	old := branchNamed(t, r, "origin/team/topic").Hash
+	git("commit", "--allow-empty", "-qm", "new remote tip")
+	git("push", "-q", "origin", "HEAD:refs/heads/"+name)
+	if err := r.DeleteRemoteBranch("origin", name, old); err == nil {
+		t.Fatal("deleted a remote branch with a newer tip")
+	}
+	fresh := branchNamed(t, r, "origin/team/topic").Hash
+	if err := r.DeleteRemoteBranch("origin", name, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.run(nil, "ls-remote", "--heads", "origin", "refs/heads/"+name); err != nil || len(got) != 0 {
+		t.Fatalf("remote branch after deletion: %q, %v", got, err)
+	}
+	if got := branchNamed(t, r, "team/topic").Hash; got != old {
+		t.Fatalf("local branch changed: %q", got)
+	}
+}
+
 func TestPanelRemoteActions(t *testing.T) {
 	r, git := repo(t)
 	path := filepath.Join(t.TempDir(), "remote with spaces.git")

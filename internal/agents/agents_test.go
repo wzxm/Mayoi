@@ -134,6 +134,11 @@ func TestScanFindsTranscripts(t *testing.T) {
 			t.Errorf("%s transcript %q, want %q", id, got, want)
 		}
 	}
+	for id, want := range map[string]string{"c1": claude, "g1": filepath.Dir(chat), "g2": filepath.Join(home, ".grok/sessions/%2Ft/g2"), "j1": ""} {
+		if got := ss[id].TrashPath(); got != want {
+			t.Errorf("%s trash path %q, want %q", id, got, want)
+		}
+	}
 }
 
 func TestScanKeepsTitlesOfGrownTranscripts(t *testing.T) {

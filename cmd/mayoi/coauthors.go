@@ -120,6 +120,38 @@ func (a *gitContext) wantCommitStat(cm git.Commit) *commitStatRead {
 	return read
 }
 
+type commitBranchesRead struct {
+	badges  []refBadge
+	loading bool
+}
+
+func (a *gitContext) wantCommitBranches(hash string) *commitBranchesRead {
+	g := a.git
+	if g.repo == nil {
+		return &commitBranchesRead{}
+	}
+	if g.commitBranches == nil || g.commitBranchesGen != g.refsGen {
+		g.commitBranches = make(map[string]*commitBranchesRead)
+		g.commitBranchesGen = g.refsGen
+	}
+	if read := g.commitBranches[hash]; read != nil {
+		return read
+	}
+	read := &commitBranchesRead{loading: true}
+	g.commitBranches[hash] = read
+	r := g.repo
+	bg.Go(func() {
+		defer recoverCrash()
+		var refs []git.Ref
+		readGit(func() { refs, _ = r.BranchesContaining(hash) })
+		badges := refBadges(refs)
+		a.app.post(func() {
+			read.loading, read.badges = false, badges
+		})
+	})
+	return read
+}
+
 // commitCardW is how wide the card of a commit of the history is, the
 // same for every commit, so it does not change size as its numbers come.
 const commitCardW = 288
@@ -147,6 +179,7 @@ func (a *gitContext) commitHoverCard(c *ui.Context, row ui.Element, cm *git.Comm
 		fadeIn(app.floating(c, tip, false)).Radius(10).Width(commitCardW)
 		surface := c.Theme().Surface
 		stat := a.wantCommitStat(*cm)
+		branches := a.wantCommitBranches(cm.Hash)
 		tip.Children(func() {
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Padding(12, 14, 10, 14).Children(func() {
 				app.commitAvatar(c, cm.Author, cm.Email, cm.CoAuthors, 28, surface)
@@ -188,14 +221,24 @@ func (a *gitContext) commitHoverCard(c *ui.Context, row ui.Element, cm *git.Comm
 				field(locales.ScmCardCommitted(), func() {
 					ui.Text(c, ago(cm.Time, time.Now())).FontSize(11.5).TextColor(p.text).SingleLine()
 				})
-				if badges := refBadges(cm.Refs); len(badges) > 0 {
-					names := make([]string, len(badges))
-					for i, b := range badges {
-						names[i] = b.label()
-					}
-					field(locales.ScmCardBranch(), func() {
-						ui.Text(c, strings.Join(names, ", ")).FontSize(11.5).TextColor(p.text).SingleLine().Shrink(1).MinWidth(0)
+				ui.Text(c, locales.PanelBranches()).FontSize(11.5).TextColor(p.muted)
+				switch {
+				case branches.loading:
+					ui.Box(c).Size(96, 8).Radius(4).Background(p.hover)
+				case len(branches.badges) == 0:
+					num("—", p.faint)
+				default:
+					ui.Row(c).Wrap().Gap(4).Children(func() {
+						for _, b := range branches.badges {
+							ui.Text(c, b.label()).FontSize(11.5).TextColor(p.text).Padding(2, 5, 2, 5).
+								MaxWidth(commitCardW - 28).Radius(4).Background(p.hover)
+						}
 					})
+				}
+				for _, ref := range cm.Refs {
+					if ref.Kind == git.RefTag || ref.Kind == git.RefHead {
+						ui.Text(c, ref.Name).FontSize(11.5).TextColor(p.muted)
+					}
 				}
 				for _, s := range extra {
 					ui.Text(c, s).FontSize(11.5).TextColor(p.muted).SingleLine()

@@ -795,13 +795,10 @@ func (a *gitContext) scmPanelMenu(m *ui.Menu, r scmRow, action *func()) {
 			if m.Item(locales.PanelRenameBranch()).Disabled(moving).Chosen() {
 				*action = func() { a.askRenamePanelBranch(b) }
 			}
-			if m.Item(locales.PanelDeleteBranch()).Disabled(moving || b.Current).Chosen() {
-				*action = func() {
-					a.app.present(&confirm{title: locales.PanelDeleteBranchQuestion(b.Name), ok: locales.ButtonDelete(), danger: true, message: locales.PanelDeleteBranchDetail(), run: func() {
-						a.gitDo(locales.BusyDeletingBranch(), func(repo *git.Repo) error { return repo.DeleteBranch(b.Name, false) }, nil)
-					}})
-				}
-			}
+		}
+		remote := a.panelBranchDeleteTarget(b, q.remote)
+		if m.Item(locales.PanelDeleteBranch()).Disabled(moving || b.Current || b.WorktreePath != "" || b.Remote && remote.name == "").Chosen() {
+			*action = func() { a.askDeletePanelBranch(b, remote) }
 		}
 		m.Separator()
 		if m.Item(locales.PanelMergeIntoCurrent()).Disabled(moving || b.Current).Chosen() {
@@ -872,6 +869,83 @@ func (a *gitContext) scmPanelMenu(m *ui.Menu, r scmRow, action *func()) {
 	if m.Item(locales.Refresh()).Chosen() {
 		*action = a.invalidateScmPanels
 	}
+}
+
+type panelBranchTarget struct {
+	remote, name, hash string
+}
+
+func (a *gitContext) panelBranchDeleteTarget(b git.Branch, remote *git.Remote) panelBranchTarget {
+	if b.Remote {
+		if remote != nil {
+			return panelBranchTarget{remote.Name, remote.TrackedBranch(panelRef(b)), b.Hash}
+		}
+		return panelBranchTarget{}
+	}
+	return upstreamDeleteTarget(b, a.scm.panels.branches)
+}
+
+func upstreamDeleteTarget(b git.Branch, branches []git.Branch) panelBranchTarget {
+	name, branch := strings.CutPrefix(b.UpstreamHead, "refs/heads/")
+	if !branch || b.Gone || b.UpstreamRemote == "" || b.UpstreamRemote == "." {
+		return panelBranchTarget{}
+	}
+	for _, upstream := range branches {
+		if upstream.Remote && panelRef(upstream) == b.UpstreamRef {
+			return panelBranchTarget{b.UpstreamRemote, name, upstream.Hash}
+		}
+	}
+	return panelBranchTarget{}
+}
+
+func (a *gitContext) askDeletePanelBranch(b git.Branch, remote panelBranchTarget) {
+	repo := a.git.repo
+	const localOnly, remoteOnly = 0, 1
+	cf := &confirm{title: locales.PanelDeleteBranchQuestion(b.Name), ok: locales.ButtonDelete(), danger: true,
+		message: locales.PanelDeleteBranchDetail()}
+	if remote.name != "" {
+		detail := locales.PanelDeleteRemoteBranchDetail(remote.name, remote.remote)
+		if b.Remote {
+			cf.message = detail
+		} else {
+			cf.choices = []confirmChoice{
+				{label: locales.PanelDeleteBranchLocal(), message: cf.message},
+				{label: locales.PanelDeleteBranchRemote(), message: detail},
+				{label: locales.PanelDeleteBranchBoth(), message: cf.message + " " + detail},
+			}
+			cf.message = ""
+		}
+	}
+	cf.run = func() {
+		if a.git.repo != repo || !a.git.canMutate() {
+			return
+		}
+		local := !b.Remote && cf.choice != remoteOnly
+		upstream := b.Remote || cf.choice != localOnly
+		a.gitDo(locales.BusyDeletingBranch(), func(repo *git.Repo) error {
+			if local {
+				tip, err := repo.ResolveCommit(panelRef(b))
+				if err != nil {
+					return err
+				}
+				if tip != b.Hash {
+					return fmt.Errorf("branch %q has moved since it was selected", b.Name)
+				}
+				if err := repo.DeleteBranch(b.Name, false); err != nil {
+					return err
+				}
+			}
+			if upstream {
+				err := repo.DeleteRemoteBranch(remote.remote, remote.name, remote.hash)
+				if err != nil && local {
+					return fmt.Errorf("%s. %w", locales.PanelDeleteRemoteBranchFailed(b.Name), err)
+				}
+				return err
+			}
+			return nil
+		}, nil)
+	}
+	a.app.present(cf)
 }
 
 func (a *gitContext) askRenamePanelBranch(b git.Branch) {

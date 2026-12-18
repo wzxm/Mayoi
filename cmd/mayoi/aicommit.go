@@ -1,10 +1,15 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"time"
 
@@ -18,6 +23,14 @@ import (
 // aiModel is the model of Mon's AI gateway that writes commit messages,
 // unless the aiModel setting names another.
 const aiModel = "deepseek-flash"
+
+// aiOwnModel is the model of DeepSeek's API that writes commit messages
+// when the person set their own key and the aiModel setting names none.
+const aiOwnModel = "deepseek-chat"
+
+// aiOwnBaseURL is DeepSeek's API, unless the aiBaseUrl setting names
+// another OpenAI-compatible one.
+const aiOwnBaseURL = "https://api.deepseek.com"
 
 // aiMaxTokens leaves room for the thinking the model does before it
 // answers, as well as for the message.
@@ -64,16 +77,27 @@ func (a *gitContext) writeMessage() {
 		g.writing = nil
 		return
 	}
-	client := a.app.host.ai()
-	if client == nil {
-		a.app.host.signIn()
-		return
+	r0 := a.app.prefs()
+	var stream streamFunc
+	var model string
+	if key := strings.TrimSpace(r0.AIAPIKey); key != "" {
+		// The person's own key: DeepSeek's API, with no Mon account.
+		own := &ownAI{key: key, baseURL: cmp.Or(strings.TrimSpace(r0.AIBaseURL), aiOwnBaseURL)}
+		stream = own.StreamMessage
+		model = cmp.Or(strings.TrimSpace(r0.AIModel), aiOwnModel)
+	} else {
+		client := a.app.host.ai()
+		if client == nil {
+			a.app.host.signIn()
+			return
+		}
+		stream = client.StreamMessage
+		model = cmp.Or(strings.TrimSpace(r0.AIModel), aiModel)
 	}
 	if g.repo == nil {
 		return
 	}
 	r, amend, notes, branch := g.repo, g.amend, strings.TrimSpace(g.message), a.branch()
-	model := cmp.Or(strings.TrimSpace(a.app.prefs().AIModel), aiModel)
 	secretFiles := a.app.prefs().AISecretFiles
 	ctx, cancel := context.WithTimeout(context.Background(), aiTimeout)
 	w := &aiWriting{cancel: cancel}
@@ -96,7 +120,7 @@ func (a *gitContext) writeMessage() {
 			for _, c := range log {
 				recent = append(recent, c.Subject)
 			}
-			_, err = client.StreamMessage(ctx, mon.MessageRequest{
+			_, err = stream(ctx, mon.MessageRequest{
 				Model: model, MaxTokens: aiMaxTokens, System: aiSystem,
 				Messages: []mon.Message{{Role: "user", Content: messagePrompt(diff, staged, amend, branch, notes, recent)}},
 			}, func(s string) {
@@ -196,7 +220,7 @@ func (a *app) aiFailed(err error) {
 // write the message, or stop writing it, shown while signed in.
 func (a *gitContext) writeButton(c *ui.Context) {
 	g := a.git
-	if a.app.host.ai() == nil && g.writing == nil {
+	if a.app.host.ai() == nil && strings.TrimSpace(a.app.prefs().AIAPIKey) == "" && g.writing == nil {
 		return
 	}
 	p := a.app.pal
@@ -223,4 +247,133 @@ func (a *gitContext) writeButton(c *ui.Context) {
 	if b.Clicked() {
 		a.writeMessage()
 	}
+}
+
+// streamFunc asks an AI for the commit message, as mon.Client.StreamMessage
+// does: it calls onText with each piece of the answer as it comes.
+type streamFunc func(ctx context.Context, req mon.MessageRequest, onText func(string)) (string, error)
+
+// ownAI is the person's own OpenAI-compatible API, DeepSeek's unless
+// aiBaseUrl names another, asked with their own key.
+type ownAI struct {
+	key, baseURL string
+}
+
+// chatURL is the chat completions address of base: base, without trailing
+// slashes, and "/chat/completions", unless base already ends with it.
+func chatURL(base string) string {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	if base == "" {
+		base = aiOwnBaseURL
+	}
+	if strings.HasSuffix(base, "/chat/completions") {
+		return base
+	}
+	return base + "/chat/completions"
+}
+
+// StreamMessage sends req to the API's chat completions, the system
+// prompt as a system message first, and streams the answer's text.
+func (o *ownAI) StreamMessage(ctx context.Context, req mon.MessageRequest, onText func(string)) (string, error) {
+	type msg struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}
+	var messages []msg
+	if req.System != "" {
+		messages = append(messages, msg{"system", req.System})
+	}
+	for _, m := range req.Messages {
+		messages = append(messages, msg{m.Role, m.Content})
+	}
+	body, err := json.Marshal(struct {
+		Model     string `json:"model"`
+		MaxTokens int    `json:"max_tokens,omitempty"`
+		Messages  []msg  `json:"messages"`
+		Stream    bool   `json:"stream"`
+	}{req.Model, req.MaxTokens, messages, true})
+	if err != nil {
+		return "", err
+	}
+	hr, err := http.NewRequestWithContext(ctx, "POST", chatURL(o.baseURL), bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	hr.Header.Set("Accept", "text/event-stream")
+	hr.Header.Set("Authorization", "Bearer "+o.key)
+	resp, err := http.DefaultClient.Do(hr)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		return "", ownAIError(resp.StatusCode, raw)
+	}
+
+	var text strings.Builder
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	for sc.Scan() {
+		data, ok := strings.CutPrefix(sc.Text(), "data:")
+		if !ok {
+			continue
+		}
+		data = strings.TrimSpace(data)
+		if data == "[DONE]" {
+			return text.String(), nil
+		}
+		var ev struct {
+			Choices []struct {
+				Delta struct {
+					Content string `json:"content"`
+				} `json:"delta"`
+			} `json:"choices"`
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal([]byte(data), &ev) != nil {
+			continue
+		}
+		if ev.Error != nil {
+			return text.String(), errors.New(ev.Error.Message)
+		}
+		for _, c := range ev.Choices {
+			if s := c.Delta.Content; s != "" {
+				text.WriteString(s)
+				if onText != nil {
+					onText(s)
+				}
+			}
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return text.String(), err
+	}
+	// Some servers close the stream without [DONE].
+	return text.String(), nil
+}
+
+// ownAIError is why the person's own API refused a request. A refused
+// key is not Mon's, so it is not mon.ErrUnauthorized, which signs out.
+func ownAIError(status int, raw []byte) error {
+	var b struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	json.Unmarshal(raw, &b)
+	msg := b.Error.Message
+	if msg == "" {
+		msg = strings.TrimSpace(string(raw))
+		if len(msg) > 200 {
+			msg = msg[:200]
+		}
+	}
+	if status == http.StatusUnauthorized {
+		return fmt.Errorf("the AI API refused the aiApiKey (401): %s", msg)
+	}
+	return fmt.Errorf("the AI API answered %d: %s", status, msg)
 }

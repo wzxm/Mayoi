@@ -251,6 +251,44 @@ func TestResumeSessionShowsItsTerminal(t *testing.T) {
 // Resuming a session starts a terminal of its folder in a tab after the
 // one shown in the column that has the keyboard, with the keyboard in it,
 // marked with its agent; resuming it again shows that tab.
+func TestSessionsNewStartsAgentInProject(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a shell")
+	}
+	skipOnWindows(t, "starts a POSIX shell")
+	bin := t.TempDir()
+	const command = "codex"
+	if err := os.WriteFile(filepath.Join(bin, command), []byte("#!/bin/sh\nprintf 'started' > .mayoi-test-agent-started\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	hs := newHarness(t, true)
+	agentHome(t, hs.root)
+	a := hs.a
+	a.settings.TerminalShell = "/bin/sh"
+	a.showSessions()
+	hs.settle()
+	if err := hs.tt.Click(locales.SessionsNew()); err != nil {
+		t.Fatal(err)
+	}
+	if err := hs.tt.ChooseMenuItem(agents.Codex.Name()); err != nil {
+		t.Fatal(err)
+	}
+	hs.settle()
+	tab := a.column().tab()
+	if tab == nil || tab.term == nil || tab.term.dir != hs.root || tab.term.agent != agents.Codex || tab.term.resumed != "" {
+		t.Fatalf("new session did not open a fresh agent terminal in the project: %+v", tab)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if got, err := os.ReadFile(hs.path(".mayoi-test-agent-started")); err == nil && string(got) == "started" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the terminal did not start the agent")
+}
+
 func TestResumeSessionOpensATab(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts a shell")

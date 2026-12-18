@@ -2,13 +2,110 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	gitpkg "mayoi/internal/git"
+	"mayoi/locales"
 )
+
+func TestScmCommitMenuDeletesBranchesAtCommit(t *testing.T) {
+	hs := newHarness(t, true)
+	run := hs.gitRepo()
+	path := filepath.Join(t.TempDir(), "remote.git")
+	run("init", "-q", "--bare", path)
+	run("remote", "add", "origin", path)
+	run("config", "remote.origin.fetch", "+refs/heads/review/*:refs/remotes/origin/*")
+	run("commit", "--allow-empty", "-qm", "Branch point")
+	run("branch", "local-topic")
+	run("branch", "moving-topic")
+	run("branch", "tracked-topic")
+	run("branch", "namesake-topic")
+	run("branch", "behind-remote")
+	run("tag", "keep-tag")
+	run("push", "-q", "origin", "HEAD:refs/heads/review/remote-topic")
+	run("push", "-qu", "origin", "tracked-topic:refs/heads/review/paired-topic")
+	run("push", "-q", "origin", "namesake-topic:refs/heads/review/namesake-topic")
+	run("commit", "--allow-empty", "-qm", "Later commit")
+	run("push", "-q", "origin", "HEAD:refs/heads/review/behind-remote")
+	run("branch", "--set-upstream-to=origin/behind-remote", "behind-remote")
+	hs.a.settings.ScmRepositoryOpen = false
+	hs.a.run("view.scm")
+	hs.settleGit()
+
+	choose := func(label string) {
+		t.Helper()
+		if err := hs.tt.RightClick("Branch point"); err != nil {
+			t.Fatal(err)
+		}
+		if err := hs.tt.ChooseMenuItem(locales.PanelDeleteBranch(), label); err != nil {
+			t.Fatal(err)
+		}
+		hs.settle()
+	}
+	confirm := func() {
+		t.Helper()
+		if err := hs.tt.Click(locales.ButtonDelete()); err != nil {
+			t.Fatal(err)
+		}
+		hs.settleGit()
+	}
+	choose("local-topic")
+	if cf := hs.a.confirm; cf == nil || cf.title != locales.PanelDeleteBranchQuestion("local-topic") ||
+		run("branch", "--list", "local-topic") == "" {
+		t.Fatal("local branch should still exist while awaiting confirmation")
+	}
+	confirm()
+	if run("branch", "--list", "local-topic") != "" {
+		t.Fatal("local branch survived deletion")
+	}
+
+	choose("origin/remote-topic — " + locales.PanelDeleteBranchRemote())
+	if cf := hs.a.confirm; cf == nil || cf.message != locales.PanelDeleteRemoteBranchDetail("review/remote-topic", "origin") ||
+		run("ls-remote", "--heads", "origin", "refs/heads/review/remote-topic") == "" {
+		t.Fatal("the remote branch should still exist while awaiting confirmation")
+	}
+	confirm()
+	if run("ls-remote", "--heads", "origin", "refs/heads/review/remote-topic") != "" {
+		t.Fatal("remote branch survived deletion")
+	}
+
+	for _, pair := range []struct{ local, remote string }{
+		{"tracked-topic", "review/paired-topic"},
+		{"namesake-topic", "review/namesake-topic"},
+	} {
+		choose(pair.local)
+		if cf := hs.a.confirm; cf == nil || len(cf.choices) != 3 ||
+			cf.choices[1].message != locales.PanelDeleteRemoteBranchDetail(pair.remote, "origin") {
+			t.Fatalf("missing paired deletion options for %q", pair.local)
+		}
+		if err := hs.tt.Click(locales.PanelDeleteBranchBoth()); err != nil {
+			t.Fatal(err)
+		}
+		confirm()
+		if run("branch", "--list", pair.local) != "" || run("ls-remote", "--heads", "origin", "refs/heads/"+pair.remote) != "" {
+			t.Fatalf("branch pair %q and %q survived combined deletion", pair.local, pair.remote)
+		}
+	}
+	choose("behind-remote")
+	if cf := hs.a.confirm; cf == nil || len(cf.choices) != 0 {
+		t.Fatal("combined deletion offered for an upstream pointing to another commit")
+	}
+	if err := hs.tt.Click(locales.ButtonCancel()); err != nil {
+		t.Fatal(err)
+	}
+	hs.settle()
+
+	choose("moving-topic")
+	run("branch", "-f", "moving-topic", "HEAD")
+	confirm()
+	if run("branch", "--list", "moving-topic") == "" || run("tag", "--list", "keep-tag") == "" {
+		t.Fatal("a moved branch or tag was deleted")
+	}
+}
 
 func TestCommitToolsMenuAndComparison(t *testing.T) {
 	hs := newHarness(t, true)
