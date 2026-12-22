@@ -53,6 +53,7 @@ type releaseCenter struct {
 	accounts, apps                                   []rc.Item
 	history                                          []releaseRecord
 	historyDetails                                   *releaseRecordKey
+	buildReviewDetails                               string
 	prompt                                           rc.Event
 	answer                                           chan rc.Answer
 	input                                            string
@@ -368,6 +369,7 @@ func (r *releaseCenter) respond(ok bool) {
 	}
 	r.input = ""
 	r.prompt = rc.Event{}
+	r.buildReviewDetails = ""
 }
 func (r *releaseCenter) start(method, env string, q map[string]any) {
 	if r.busy || len(r.hello.Items) == 0 {
@@ -412,6 +414,7 @@ func (r *releaseCenter) start(method, env string, q map[string]any) {
 					wait = make(chan rc.Answer, 1)
 					r.answer = wait
 					r.prompt = e
+					r.buildReviewDetails = ""
 					r.input = ""
 					r.progress = ""
 				}
@@ -433,6 +436,7 @@ func (r *releaseCenter) start(method, env string, q map[string]any) {
 			r.progress = ""
 			r.answer = nil
 			r.prompt = rc.Event{}
+			r.buildReviewDetails = ""
 			r.input = ""
 			switch {
 			case releaseWasCancelled(r.cancelled, err):

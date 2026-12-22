@@ -202,6 +202,7 @@ func (a *app) releaseChangeTags(c *ui.Context, counts rc.ChangeCounts) {
 func (a *app) releaseConfirmation(c *ui.Context, r *releaseCenter) {
 	p := a.pal
 	preview := syncPrompt(r.prompt)
+	build := parseReleaseBuildReview(r.prompt)
 	label := "确认执行"
 	switch r.prompt.Event {
 	case "credentialRequired":
@@ -211,6 +212,11 @@ func (a *app) releaseConfirmation(c *ui.Context, r *releaseCenter) {
 	default:
 		if preview != nil {
 			label = "确认同步并发布"
+		} else if build != nil {
+			label = "确认提交构建"
+			if build.env == "prod" {
+				label = "确认提交生产构建"
+			}
 		}
 	}
 	ui.Scroll(c.Key("release-review-" + r.prompt.PromptID)).Grow(1).MinHeight(0).Children(func() {
@@ -218,6 +224,10 @@ func (a *app) releaseConfirmation(c *ui.Context, r *releaseCenter) {
 			a.releaseStatuses(c, r)
 			if preview != nil {
 				a.releaseSyncPreview(c, r, preview)
+				return
+			}
+			if build != nil {
+				a.releaseBuildReviewView(c, r, build)
 				return
 			}
 			releaseCard(c, p, "confirm", "请核对本次操作", func() {
