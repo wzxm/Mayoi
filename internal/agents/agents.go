@@ -69,8 +69,12 @@ type Agent struct {
 }
 
 // File is a file of an agent's sessions, and the config folder it is of,
-// "" for none.
-type File struct{ Path, Root string }
+// "" for none. Roots are the config folders sharing its projects folder,
+// with Root first.
+type File struct {
+	Path, Root string
+	Roots      []string
+}
 
 // TitleIndex is a file of an agent's own, of the names of its sessions.
 type TitleIndex struct {
@@ -93,10 +97,34 @@ var Known = []Agent{
 			return cmd
 		},
 		Files: func(e *Env) []File {
-			var out []File
+			type group struct {
+				projects string
+				roots    []string
+			}
+			var groups []*group
+			byReal := map[string]*group{}
 			for _, root := range e.ClaudeRoots() {
-				for _, p := range transcripts(filepath.Join(root, "projects")) {
-					out = append(out, File{p, root})
+				proj := filepath.Join(root, "projects")
+				real, err := filepath.EvalSymlinks(proj)
+				if err != nil {
+					continue
+				}
+				fi, err := os.Stat(real)
+				if err != nil || !fi.IsDir() {
+					continue
+				}
+				if g := byReal[real]; g != nil {
+					g.roots = append(g.roots, root)
+					continue
+				}
+				g := &group{projects: proj, roots: []string{root}}
+				byReal[real] = g
+				groups = append(groups, g)
+			}
+			var out []File
+			for _, g := range groups {
+				for _, p := range transcripts(g.projects) {
+					out = append(out, File{Path: p, Root: g.roots[0], Roots: g.roots})
 				}
 			}
 			return out
@@ -245,7 +273,10 @@ type Session struct {
 	// Root is the config folder of Claude Code it is of, "" for the
 	// other agents.
 	Root string
-	ID   string
+	// Roots are the config folders of Claude Code sharing this session's
+	// projects folder, with Root first; nil for other agents.
+	Roots []string
+	ID    string
 	// Title is what it was named, by the user or the agent, "" for none.
 	Title string
 	// Prompt is the first thing asked in it, on one line, "" for none.
@@ -289,6 +320,39 @@ func (s Session) Label() string {
 
 // Key tells the session apart from those of other agents and folders.
 func (s Session) Key() string { return string(s.Harness) + "\x00" + s.Root + "\x00" + s.ID }
+
+// HasRoot reports whether root is the session's config folder or another
+// config folder sharing its projects folder.
+func (s Session) HasRoot(root string) bool {
+	if root == "" {
+		return s.Root == ""
+	}
+	clean := filepath.Clean(root)
+	if s.Root != "" && filepath.Clean(s.Root) == clean {
+		return true
+	}
+	for _, r := range s.Roots {
+		if filepath.Clean(r) == clean {
+			return true
+		}
+	}
+	return false
+}
+
+// MatchesKey reports whether key names this session, either by its
+// canonical Key or by a key kept under another config folder sharing its
+// projects folder.
+func (s Session) MatchesKey(key string) bool {
+	if key == s.Key() {
+		return true
+	}
+	agent, rest, ok := strings.Cut(key, "\x00")
+	if !ok || Harness(agent) != s.Harness {
+		return false
+	}
+	root, id, ok := strings.Cut(rest, "\x00")
+	return ok && id == s.ID && s.HasRoot(root)
+}
 
 // Matches reports whether every word of query is in the session's title,
 // first prompt, folder or id, ignoring case.
@@ -483,6 +547,8 @@ func (sc *Scanner) Scan(e *Env) []Session {
 		}
 		seen[j.Path] = true
 		if c := sc.files[j.Path]; c != nil && c.size == fi.Size() && c.mod.Equal(fi.ModTime()) {
+			c.s.Root = j.Root
+			c.s.Roots = slices.Clone(j.Roots)
 			continue
 		}
 		todo = append(todo, j)
@@ -498,7 +564,7 @@ func (sc *Scanner) Scan(e *Env) []Session {
 			for i := range next {
 				j := todo[i]
 				s, ok := j.read(j.Path)
-				s.Root, s.Transcript, s.source = j.Root, j.Path, j.Path
+				s.Root, s.Roots, s.Transcript, s.source = j.Root, slices.Clone(j.Roots), j.Path, j.Path
 				if j.transcript != nil {
 					s.Transcript = j.transcript(j.Path)
 				}
@@ -533,6 +599,7 @@ func (sc *Scanner) Scan(e *Env) []Session {
 			continue
 		}
 		s := c.s
+		s.Roots = slices.Clone(c.s.Roots)
 		if ix := sc.indexes[s.Harness]; ix != nil && ix.titles[s.ID] != "" {
 			s.Title = ix.titles[s.ID]
 		}
@@ -625,7 +692,7 @@ func (sc *Scanner) list(ag Agent, l *listed, r *round, done chan struct{}) {
 	ss, err := ag.List(ctx)
 	cancel()
 	for i := range ss {
-		ss[i].Harness, ss[i].Root = ag.ID, ""
+		ss[i].Harness, ss[i].Root, ss[i].Roots = ag.ID, "", nil
 	}
 	ss = slices.DeleteFunc(ss, func(s Session) bool { return s.ID == "" })
 	sc.lmu.Lock()
